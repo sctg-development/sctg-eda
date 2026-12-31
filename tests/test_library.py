@@ -5,6 +5,7 @@
 The tests that need KiCad are left out without it, except in the workflow, where `SCTG_EDA_NEEDS_KICAD` makes them fail: a green result
 that checked nothing would be worse than a red one.
 """
+import csv
 import os
 
 import pytest
@@ -170,3 +171,21 @@ def test_accessories_are_in_the_parts_list(tmp_path):
     board.parts_list()
     with open(board.path(f"{board.name}-bom.csv"), encoding="utf-8") as file:
         assert file.read().endswith("Fuse (never a glass one),,,C1,F-1,2,by hand\n")
+
+
+@needs_kicad
+def test_a_screw_hole_is_not_in_the_parts_list(tmp_path):
+    """The assembler would look for it, and the export refuses a list that names something without place on the board."""
+    board = indicator.board(tmp_path)
+    # A page cannot be changed: it is replaced by the same one, whose function gives our parts.
+    page = board.pages[0]
+    drawn = page.parts()
+    # The first part plays the hole: only the mark counts, not the symbol.
+    hole = next(iter(drawn))
+    drawn[hole].in_bom = False
+    board.pages = [page._replace(parts=lambda: drawn)]
+    board.parts_list()
+    with open(board.path(f"{board.name}-bom.csv"), encoding="utf-8", newline="") as file:
+        listed = {ref for row in csv.DictReader(file) for ref in row["Designator"].split(",")}
+    # All the others are still there: a list that lost everything would also be without the hole.
+    assert listed == set(drawn) - {hole}
