@@ -1,0 +1,54 @@
+# Tests the library with the KiCad that draws our boards, and with the oldest Python that must work.
+name: Test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  kicad:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    container:
+      image: kicad/kicad:10.0.9
+      # The user of this image cannot write in the folders of the runner.
+      options: --user root
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install numpy and pytest
+        run: apt-get update && apt-get install -y --no-install-recommends python3-numpy python3-pytest
+      - name: Test
+        env:
+          # Without KiCad these tests would be left out, and the result would be green for nothing.
+          SCTG_EDA_NEEDS_KICAD: "1"
+        run: python3 -m pytest -v
+      - name: Draw the example
+        run: PYTHONPATH=src python3 examples/indicator/board.py build/indicator
+      - uses: actions/upload-artifact@v7
+        with:
+          name: example
+          path: build/indicator/
+
+  oldest-python:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          # The Python inside KiCad for macOS.
+          python-version: "3.9"
+      # From the package and not from the folder: a module forgotten in the wheel is seen here.
+      - name: Install the package and test it
+        run: |
+          python -m pip install . pytest
+          python -m pytest -v
