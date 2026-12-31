@@ -32,15 +32,17 @@ def title_block(title, date, revision, company, *comments):
 class Project:
     """One board: its sheets, its symbols and its footprints, and the folder where KiCad finds them."""
 
-    def __init__(self, library, pages, title, folder, *, footprints=None, author="", grounds=GROUND_LIKE):
+    def __init__(self, library, pages, title, folder, *, footprints=None, author="", grounds=GROUND_LIKE, accessories=()):
         """library: `symbols.Library`, whose name is also the name of the project.  pages: list of `Page`, in the order of the index.
 
         title: result of `title_block`.  folder: where the files go; it must exist.  footprints: {name: text} of the footprints of
         the board, for those that KiCad does not have.  author: text variable of the drawing sheet.
-        grounds: rails whose symbol points downwards.
+        grounds: rails whose symbol points downwards.  accessories: what is bought with the board and never drawn, such as a fuse for its
+        holder, as (what, maker's number, LCSC code, quantity, remark).
         """
         self.library, self.pages, self.title, self.folder = library, list(pages), title, os.fspath(folder)
         self.name, self.footprints, self.author, self.grounds = library.name, footprints or {}, author, grounds
+        self.accessories = list(accessories)
 
     def path(self, name):
         """Path of one file of the project."""
@@ -164,6 +166,9 @@ class Project:
             table.writerow(["Comment", "Designator", "Footprint", "LCSC Part #", "MPN", "Quantity", "Fitted"])
             for (value, footprint, code, number, dnp), refs in sorted(lines.items(), key=lambda line: line[1][0]):
                 table.writerow([value, ",".join(refs), footprint, code, number, len(refs), "no" if dnp else "yes"])
+            # No reference: the assembler skips these lines, and the person who orders does not forget them.
+            for what, number, code, quantity, remark in self.accessories:
+                table.writerow([f"{what} ({remark})", "", "", code, number, quantity, "by hand"])
 
     def footprint_faults(self):
         """Compares the pins of each symbol with the pads of its footprint, by number, and returns the faults as sentences.
