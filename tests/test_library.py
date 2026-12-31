@@ -150,3 +150,23 @@ def test_wrong_footprint_and_reference_used_twice(tmp_path):
     project.pages = [Page("light.kicad_sch", "Light", 2, parts, indicator.draw), Page("again.kicad_sch", "Again", 3, indicator.parts, indicator.draw)]
     assert "again.kicad_sch: J1 is already used in light.kicad_sch" in project.build()
     assert "R1: pins and pads differ: 3" in project.footprint_faults()
+
+
+@needs_kicad
+def test_each_ground_is_drawn_downwards():
+    """A second ground drawn like a supply would be read as one, on the paper where the insulation is checked."""
+    library = symbols.Library("test", {}, rails={"+5V_BUS": "+5V", "GND_BUS": "GND"})
+    middle = {name: sum(symbols.geometry(node)[1]["bbox"][1::2]) / 2 for name, node in library.symbols().items()}
+    assert middle["GND_BUS"] < 0 < middle["+5V_BUS"]
+    # The net takes the name of the symbol, and not the one of its model: two grounds would be joined without a word.
+    assert '"Value" "GND_BUS"' in library.text() and '"Value" "GND"' not in library.text()
+
+
+@needs_kicad
+def test_accessories_are_in_the_parts_list(tmp_path):
+    """What is bought and not drawn must not be forgotten by the person who orders."""
+    board = indicator.board(tmp_path)
+    board.accessories = [("Fuse", "F-1", "C1", 2, "never a glass one")]
+    board.parts_list()
+    with open(board.path(f"{board.name}-bom.csv"), encoding="utf-8") as file:
+        assert file.read().endswith("Fuse (never a glass one),,,C1,F-1,2,by hand\n")

@@ -164,16 +164,18 @@ class Library:
     def __init__(self, name, stock, rails=(), drawn=()):
         """name: the project; KiCad writes it in front of each symbol.
 
-        stock: {name in the project: (stock library, stock symbol)}.  rails: supplies without a stock symbol, drawn like "+5V";
-        the net takes the name of the symbol.  drawn: nodes made with `block` or `symbol`.
+        stock: {name in the project: (stock library, stock symbol)}.  rails: supplies without a stock symbol; the net
+        takes the name of the symbol.  They are drawn like "+5V", or like the symbol given by `{rail: stock symbol}`: a board with several
+        grounds draws them like "GND".  drawn: nodes made with `block` or `symbol`.
         """
-        self.name, self.stock, self.rails, self.drawn = name, dict(stock), tuple(rails), list(drawn)
+        self.name, self.stock, self.drawn = name, dict(stock), list(drawn)
+        self.rails = dict(rails) if isinstance(rails, dict) else dict.fromkeys(rails, "+5V")
 
     def symbols(self):
         """Every symbol as {name: node}, sorted by name."""
         out = {name: stock_symbol(*source, name) for name, source in self.stock.items()}
         # The symbols of the project last: one with the name of a stock symbol replaces it.
-        out.update({name: rail(name) for name in self.rails})
+        out.update({name: rail(name, model) for name, model in self.rails.items()})
         out.update({node[1]: node for node in self.drawn})
         return dict(sorted(out.items()))
 
@@ -184,9 +186,9 @@ class Library:
         return dump(root) + "\n"
 
 
-def rail(name):
-    """Supply symbol drawn like the "+5V" of KiCad."""
-    node = stock_symbol("power", "+5V", name)
+def rail(name, model="+5V"):
+    """Supply symbol drawn like `model`, a symbol of the library "power" of KiCad."""
+    node = stock_symbol("power", model, name)
     # In KiCad the name of the net is the value of the symbol.  The name of the pin is set too, for older readers.
     set_property(node, "Value", name)
     set_property(node, "Description", f"Power symbol creates a global label with name \"{name}\"")
