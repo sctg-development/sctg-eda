@@ -1,0 +1,356 @@
+# Copyright (c) 2026 SCTG Development - Ronan Le Meillat
+# SPDX-License-Identifier: MIT
+"""Tests of the modules that work on a board.  Each check meets a fault made on purpose, and must see it.
+
+They need `pcbnew`, which only the Python of KiCad has: docs/README.md says how to run them.  With `SCTG_EDA_NEEDS_KICAD`, as in the
+workflow, its absence is a failure and not a test left out.
+"""
+import json
+import math
+import os
+
+import pytest
+
+if "SCTG_EDA_NEEDS_KICAD" not in os.environ:
+    pytest.importorskip("pcbnew")
+import pcbnew
+
+from sctg_eda import copper, finish, logo, repair, rp2350b, silkscreen
+from sctg_eda.copper import FRONT, REAR, Copper, area, box, net, pad, point
+
+
+def board(*parts, size=(40, 30), count=2, nets=("GND", "A", "B")):
+    """Board with small parts: `(reference, x, y, net of pad 1, net of pad 2)`, pads of 1 mm at 2 mm from each other, on the front."""
+    # Drawn by the test and not read from a file: the distances of each test are then visible in the test.
+    one = pcbnew.CreateEmptyBoard()
+    one.SetCopperLayerCount(count)
+    edge = pcbnew.PCB_SHAPE(one, pcbnew.SHAPE_T_RECT)
+    edge.SetLayer(pcbnew.Edge_Cuts)
+    edge.SetStart(point(0, 0))
+    edge.SetEnd(point(*size))
+    one.Add(edge)
+    for name in nets:
+        one.Add(pcbnew.NETINFO_ITEM(one, name))
+    for reference, x, y, *owners in parts:
+        part = pcbnew.FOOTPRINT(one)
+        part.SetReference(reference)
+        # No footprint of KiCad: the tests must not depend on the version of its library.
+        for number, (shift, owner) in enumerate(zip((-1, 1), owners), 1):
+            spot = pcbnew.PAD(part)
+            spot.SetNumber(str(number))
+            spot.SetAttribute(pcbnew.PAD_ATTRIB_SMD)
+            spot.SetShape(pcbnew.PAD_SHAPE_RECT)
+            spot.SetSize(point(1, 1))
+            layers = pcbnew.LSET()
+            layers.AddLayer(FRONT)
+            spot.SetLayerSet(layers)
+            # Placed around (0, 0), then moved with the part: this is also the order of a real placement.
+            spot.SetPosition(point(shift, 0))
+            spot.SetNet(net(one, owner))
+            part.Add(spot)
+        # The texts look at the courtyard, as the placement does.
+        yard = pcbnew.PCB_SHAPE(part, pcbnew.SHAPE_T_RECT)
+        yard.SetLayer(pcbnew.F_CrtYd)
+        yard.SetWidth(pcbnew.FromMM(0.05))
+        yard.SetStart(point(-1.75, -0.75))
+        yard.SetEnd(point(1.75, 0.75))
+        part.Add(yard)
+        part.SetPosition(point(x, y))
+        one.Add(part)
+    return one
+
+
+def loose_track(one, name, points, width=0.2, layer=FRONT):
+    """Tracks as a router leaves them: not checked and not locked."""
+    made = []
+    for start, end in zip(points, points[1:]):
+        piece = pcbnew.PCB_TRACK(one)
+        piece.SetStart(point(*start))
+        piece.SetEnd(point(*end))
+        piece.SetWidth(pcbnew.FromMM(width))
+        piece.SetLayer(layer)
+        piece.SetNet(net(one, name))
+        one.Add(piece)
+        made.append(piece)
+    return made
+
+
+def loose_via(one, name, x, y):
+    """A via as a router leaves it."""
+    via = pcbnew.PCB_VIA(one)
+    via.SetPosition(point(x, y))
+    via.SetWidth(pcbnew.FromMM(0.6))
+    via.SetDrill(pcbnew.FromMM(0.3))
+    via.SetNet(net(one, name))
+    one.Add(via)
+    return via
+
+
+# ---------------------------------------------------------------- copper
+# KiCad would find the same faults, but on the finished board: here the script stops at the line that made them.
+
+def test_track_keeps_its_distance():
+    """A free way is drawn; the same way through a foreign pad is refused, and the message names the pad's net."""
+    one = board(("R1", 10, 10, "A", "B"))
+    pieces = Copper(one)
+    # From pad 1 downwards, where nothing stands.
+    pieces.track(net(one, "A"), [(9, 10), (9, 15)], 0.2, FRONT)
+    with pytest.raises(RuntimeError, match=r"\bB\b"):
+        pieces.track(net(one, "A"), [(9, 10), (20, 10)], 0.2, FRONT)
+    # 0.15 mm between the edges, 0.01 mm less than asked: the limit itself is tested, not only a crossing.
+    assert not pieces.free((5, 9.25), (20, 9.25), 0.2, FRONT, "GND")
+    assert pieces.free((5, 9.23), (20, 9.23), 0.2, FRONT, "GND")
+
+
+def test_wider_distances_fences_and_frontiers():
+    """The three ways to protect a net: more distance, two positions, or any frontier of the project."""
+    one = board(("R1", 10, 10, "A", "B"))
+    # A way that passes 0.9 mm above the pads: good for the usual distance, too near for each protection.
+    way = (5, 8.5), (20, 8.5), 0.2, FRONT, "GND"
+    assert Copper(one).free(*way)
+    assert not Copper(one, rooms={"B": 2.0}).free(*way)
+    assert not Copper(one, fences={"GND": (0, 15)}).free(*way)
+    # The answer of the project is a reason in words, which must reach the person who reads the message.
+    guarded = Copper(one, refuse=lambda around, owner: "the island" if owner == "GND" and around[2] > 18 else None)
+    assert not guarded.free(*way) and guarded.blocker == "the island"
+
+
+def test_missing_names_are_errors():
+    """A pad or a net that does not exist must stop the script: silence would leave a net without its copper."""
+    one = board(("R1", 10, 10, "A", "B"))
+    # A pad of a part, a pad of no part, and a net.
+    for wrong in (lambda: pad(one, "R1", "3"), lambda: pad(one, "R9", "1"), lambda: net(one, "C")):
+        with pytest.raises(RuntimeError):
+            wrong()
+
+
+def test_tap_leads_a_pad_to_a_via():
+    """The via stands beside the pad, not in it; without room, nothing is drawn and the caller knows it."""
+    one = board(("R1", 10, 10, "GND", "B"))
+    assert Copper(one).tap(pad(one, "R1", "1"), FRONT)
+    via = next(t for t in one.GetTracks() if t.GetClass() == "PCB_VIA")
+    assert not pad(one, "R1", "1").HitTest(via.GetPosition())
+    # On a board just larger than its part, every place is too near of the edge.
+    narrow = board(("R1", 2, 0.65, "GND", "B"), size=(4, 1.3))
+    assert not Copper(narrow).tap(pad(narrow, "R1", "1"), FRONT) and not len(narrow.GetTracks())
+
+
+# ---------------------------------------------------------------- silkscreen
+# KiCad only says that a text overlaps something.  It never says that a name stands beside the wrong part.
+
+def test_references_find_a_place():
+    """Each name touches no pad, and is nearer to its own part than to the other one."""
+    one = board(("R1", 10, 10, "A", "B"), ("R2", 10, 12.5, "A", "B"))
+    # 2.5 mm between the two parts: a name fits between them, and would then name either.
+    front, rear = silkscreen.sides(one)
+    assert silkscreen.references(one, front, rear) == []
+    # Both rules, for each of the two names.
+    for name, other in (("R1", "R2"), ("R2", "R1")):
+        spot = silkscreen.rectangle(one.FindFootprintByReference(name).Reference())
+        assert all(silkscreen.apart(spot, silkscreen.rectangle(p)) for part in one.GetFootprints() for p in part.Pads())
+        assert silkscreen.gap(spot, front.bodies[name]) < silkscreen.gap(spot, front.bodies[other])
+
+
+def test_reference_without_place_is_reported():
+    """The board is hardly larger than the part: the name must be reported, not printed on a pad."""
+    one = board(("R1", 2, 1, "A", "B"), size=(4, 2))
+    assert silkscreen.references(one, *silkscreen.sides(one)) == ["R1"]
+
+
+def test_text_at_a_chosen_place_must_be_free():
+    """When a part moves below a text placed by hand, somebody must choose again."""
+    one = board(("R1", 10, 10, "A", "B"))
+    front, _ = silkscreen.sides(one)
+    silkscreen.free_text(one, front, "FREE", 25, 20, 1.0, 0.153)
+    with pytest.raises(RuntimeError, match="TAKEN"):
+        silkscreen.free_text(one, front, "TAKEN", 10, 10, 1.0, 0.153)
+
+
+def test_via_below_a_text_is_seen():
+    """`spoiled` is what the finish prints for a person."""
+    one = board(("R1", 10, 10, "A", "B"))
+    front, _ = silkscreen.sides(one)
+    silkscreen.free_text(one, front, "WORD", 25, 20, 1.0, 0.153)
+    assert "WORD" not in silkscreen.spoiled(one)
+    # In the middle of the word, as a router would do: it does not see the texts.
+    loose_via(one, "GND", 25, 20)
+    assert "WORD" in silkscreen.spoiled(one)
+
+
+# ---------------------------------------------------------------- logo
+
+# The smallest drawing with one path; each test writes its own orders in it.
+SQUARE = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path d="{}"/></svg>'
+
+
+def test_logo_keeps_its_size(tmp_path):
+    """Half of the page in each direction, printed 8 mm wide: 4 mm x 4 mm, with 2 micrometres more on each side."""
+    file = tmp_path / "logo.svg"
+    file.write_text(SQUARE.format("M0,0h5v5h-5Z"), encoding="utf-8")
+    # One shape and not several: the pieces that touch become one.
+    (shape,) = logo.shapes(file, 0, 0, 8)
+    # KiCad counts in nanometres.
+    assert abs(shape.Area() / 1e12 - 16) < 0.05
+
+
+def test_unknown_order_of_svg_is_refused(tmp_path):
+    """An arc is not understood: a logo with a silent gap would be printed on every board."""
+    file = tmp_path / "logo.svg"
+    file.write_text(SQUARE.format("M0,0A1,1,0,0,1,5,5Z"), encoding="utf-8")
+    with pytest.raises(ValueError):
+        logo.shapes(file, 0, 0, 8)
+
+
+# ---------------------------------------------------------------- repair
+# These tools remove copper: the tests look at what they leave as much as at what they take.
+
+def test_gaps_gives_the_nearest_ends():
+    """Two pads and half a track: one opening, from the end of the track to the other pad."""
+    one = board(("R1", 10, 10, "A", "B"), ("R2", 30, 10, "A", "B"))
+    loose_track(one, "A", [(9, 10), (9, 14), (20, 14)])
+    # KiCad only knows what touches what after this call.
+    one.BuildConnectivity()
+    assert sorted(repair.gaps(one, "A")) == [(20.0, 14.0), (29.0, 10.0)]
+    loose_track(one, "A", [(20, 14), (29, 14), (29, 10)])
+    one.BuildConnectivity()
+    assert repair.gaps(one, "A") == []
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_rip_respects_what_is_locked(tmp_path, capsys, seed):
+    """The open net goes, what was drawn by rule stays, whatever the seed.  The net has a slash, that KiCad writes in two ways."""
+    one = board(("R1", 10, 10, "IO{slash}1", "B"), ("R2", 30, 10, "IO{slash}1", "B"), nets=("GND", "IO{slash}1", "B"))
+    loose_track(one, "IO{slash}1", [(9, 10), (9, 14)])
+    # Just beside the open connection, so every seed would choose it if it could.
+    (kept,) = loose_track(one, "B", [(11, 10), (11, 8)])
+    kept.SetLocked(True)
+    # By files, as the caller does: a net name is written differently in the board and in the report.
+    source, target, check = (str(tmp_path / name) for name in ("one.kicad_pcb", "two.kicad_pcb", "check.json"))
+    pcbnew.SaveBoard(source, one)
+    # What KiCad writes for this opening, reduced to the fields that are read.
+    items = [{"description": "Pad 1 [IO/1] of R1", "pos": {"x": x, "y": 10}} for x in (9, 29)]
+    with open(check, "w", encoding="utf-8") as file:
+        json.dump({"unconnected_items": [{"items": items}], "violations": []}, file)
+    repair.main(["GND", "rip", source, check, str(seed), target])
+    assert capsys.readouterr().out.splitlines()[0] == "IO{slash}1"
+    assert [t.GetNetname() for t in pcbnew.LoadBoard(target).GetTracks()] == ["B"]
+
+
+# ---------------------------------------------------------------- finish
+# The same care: a piece that looks useless is sometimes the only contact between two others.
+
+def test_loose_end_is_cut(tmp_path):
+    """A track that goes 5 mm too far is shortened to its last contact; a locked one is left alone."""
+    one = board(("R1", 10, 10, "A", "B"), ("R2", 10, 20, "A", "B"))
+    # R2.1 is 10 mm below R1.1: the last 5 mm lead nowhere.
+    (track,) = loose_track(one, "A", [(9, 10), (9, 25)])
+    (locked,) = loose_track(one, "B", [(11, 10), (11, 15)])
+    locked.SetLocked(True)
+    # KiCad names both tracks: only the lock tells which one waits for an area.
+    report = tmp_path / "drc.json"
+    report.write_text(json.dumps({"violations": [{"type": "track_dangling", "items": [{"uuid": t.m_Uuid.AsString()}]} for t in (track, locked)]}),
+                      encoding="utf-8")
+    assert finish.cut_loose_ends(one, report) == 1
+    # The contact ends at the edge of the pad of R2, 0.5 mm after its middle.
+    assert abs(pcbnew.ToMM(max(track.GetStart().y, track.GetEnd().y)) - 20.5) < 0.1
+    assert abs(pcbnew.ToMM(locked.GetLength()) - 5) < 0.01
+
+
+def test_clean_opens_nothing():
+    """The useless via goes; the one that joins two layers stays, and so does the connection."""
+    one = board(("R1", 10, 10, "A", "B"), ("R2", 30, 10, "A", "B"))
+    # The wire of A passes by the rear, so its two vias are needed.  The one of B joins nothing.
+    loose_track(one, "A", [(9, 10), (9, 15)])
+    loose_track(one, "A", [(9, 15), (29, 15)], layer=REAR)
+    loose_track(one, "A", [(29, 15), (29, 10)])
+    for x in (9, 29):
+        loose_via(one, "A", x, 15)
+    loose_via(one, "B", 20, 25)
+    assert finish.clean(one) == 1
+    one.BuildConnectivity()
+    assert repair.gaps(one, "A") == [] and sum(t.GetClass() == "PCB_VIA" for t in one.GetTracks()) == 2
+
+
+def test_slit_between_two_wires_is_filled():
+    """0.05 mm between two wires of one net is filled, 0.3 mm is not a slit."""
+    # The first case would not be etched cleanly, the second one is a normal distance.
+    for distance, filled in ((0.45, 1), (0.7, 0)):
+        # Wires of 0.4 mm, so 0.45 mm between their middles leaves 0.05 mm.
+        one = board(("R1", 10, 10, "A", "B"))
+        for y in (20, 20 + distance):
+            for piece in loose_track(one, "GND", [(5, y), (25, y)], width=0.4):
+                # Only the copper drawn by rule is read.
+                piece.SetLocked(True)
+        assert finish.join_neighbours(one, (FRONT, REAR)) == filled
+
+
+def test_ground_vias_stay_out_of_closed_places():
+    """Vias where both grounds are, none below a coil closed by a rule, none where the project refuses them."""
+    def stitched(refuse=None, closed=False):
+        """Places of the vias on a board of 20 x 20 mm, its left half closed by a rule when `closed`."""
+        one = board(size=(20, 20))
+        if closed:
+            copper.forbid(one, box(0, 0, 10, 20), copper.layers(one), "COIL", vias=True)
+        # The two outer grounds of a finished board.
+        for layer, name in ((FRONT, "UP"), (REAR, "DOWN")):
+            area(one, net(one, "GND"), box(0.5, 0.5, 19.5, 19.5), layer, 0, name)
+        # Without a pad or a track of its net, an area is an island and KiCad removes it.
+        loose_via(one, "GND", 10, 10)
+        pcbnew.ZONE_FILLER(one).Fill(one.Zones())
+        pieces = Copper(one)
+        count = finish.stitch(one, pieces, net(one, "GND"), ("UP", "DOWN"), pieces.edge, refuse)
+        # The vias of the library are locked, the one added above is not.
+        spots = [copper.place(t) for t in one.GetTracks() if t.IsLocked()]
+        assert len(spots) == count
+        return spots
+
+    # Four rows of four at 5 mm.
+    assert len(stitched()) == 16
+    assert 0 < len(stitched(closed=True)) < 16 and all(x > 10 for x, _ in stitched(closed=True))
+    assert stitched(refuse=lambda spot: True) == []
+
+
+# ---------------------------------------------------------------- processor
+# Only the search of the ways out.  The regulator needs a whole placement: the boards that use it are its test.
+
+def test_ways_out_of_a_fine_row():
+    """Twenty pins at 0.4 mm: each one gets a via, and no two ways touch.  With a wall outside and inside, none does."""
+    def row(walls=()):
+        """One side of a QFN-80, on the rear, each pin on its own net."""
+        # A different net for each pin, otherwise two ways could share a via.
+        names = [f"S{i}" for i in range(20)]
+        one = board(nets=("WALL", *names))
+        part = pcbnew.FOOTPRINT(one)
+        part.SetReference("U1")
+        for i, name in enumerate(names):
+            pin = pcbnew.PAD(part)
+            pin.SetNumber(str(i + 1))
+            pin.SetAttribute(pcbnew.PAD_ATTRIB_SMD)
+            pin.SetShape(pcbnew.PAD_SHAPE_RECT)
+            pin.SetSize(point(0.2, 0.8))
+            layers = pcbnew.LSET()
+            layers.AddLayer(REAR)
+            pin.SetLayerSet(layers)
+            # 4.9 mm from the middle of the processor, where the leads of this package stand.
+            pin.SetPosition(point(20 + (i - 9.5) * 0.4, 15 + 4.9))
+            pin.SetNet(net(one, name))
+            part.Add(pin)
+        one.Add(part)
+        # A track across all the pins, on each side where a way could leave.
+        for y in walls:
+            loose_track(one, "WALL", [(14, y), (26, y)], width=0.3, layer=REAR)
+        return rp2350b.exits(Copper(one), list(part.Pads()), (20, 15))
+
+    # The search may leave a pin to the router: here there is room for all.
+    ways = row()
+    assert None not in ways
+    assert all(rp2350b.apart(ways[i], ways[j]) for i in range(20) for j in range(i))
+    assert row(walls=(20.6, 19.1)) == [None] * 20
+
+
+def test_two_ways_too_near():
+    """The measure used above: vias 0.7 mm apart are refused, 0.8 mm is enough."""
+    # Straight wires, side by side, each one with its via at the end.
+    ways = [[(x, 0), (x, 2)] for x in (0, 0.7, 0.8)]
+    assert not rp2350b.apart(ways[0], ways[1]) and rp2350b.apart(ways[0], ways[2])
+    assert math.isclose(rp2350b.gap((0, 1), (1, 0), (1, 2)), 1.0)

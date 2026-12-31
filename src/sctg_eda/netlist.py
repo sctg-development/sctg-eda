@@ -1,3 +1,5 @@
+# Copyright (c) 2026 SCTG Development - Ronan Le Meillat
+# SPDX-License-Identifier: MIT
 """Follows the signals in the net list that KiCad read from the drawing, from end to end.
 
 The check of KiCad only sees electrical types: it accepts D+ and D- exchanged.  Here the board writes the wanted circuit a second

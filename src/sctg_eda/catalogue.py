@@ -1,3 +1,5 @@
+# Copyright (c) 2026 SCTG Development - Ronan Le Meillat
+# SPDX-License-Identifier: MIT
 """Symbols of parts that several boards share, each one with the document that gives its pins.
 
 A pin number is the most expensive mistake of a schematic, and no check of KiCad sees it.  Drawn once here, a symbol is read

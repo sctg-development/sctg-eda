@@ -1,3 +1,5 @@
+# Copyright (c) 2026 SCTG Development - Ronan Le Meillat
+# SPDX-License-Identifier: MIT
 """Schematic engine: hand placement + automatic orthogonal wiring + KiCad 10 .kicad_sch writer.
 
 How a sheet is described (see the folder examples):

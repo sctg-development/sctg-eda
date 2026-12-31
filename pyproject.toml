@@ -1,7 +1,7 @@
 [project]
 name = "sctg-eda"
-version = "0.1.0"
-description = "Write, draw and check a KiCad 10 schematic from Python scripts: real wires, same bytes at each build, faults made on purpose."
+version = "0.2.0"
+description = "Write, draw and check a KiCad 10 schematic from Python scripts, then prepare, finish and export its board."
 readme = "README.md"
 license = { text = "MIT" }
 authors = [{ name = "Ronan Le Meillat" }]

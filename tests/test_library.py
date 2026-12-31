@@ -1,3 +1,5 @@
+# Copyright (c) 2026 SCTG Development - Ronan Le Meillat
+# SPDX-License-Identifier: MIT
 """Tests of the library.  The faults are made on purpose: a check that never complains proves nothing.
 
 The tests that need KiCad are left out without it, except in the workflow, where `SCTG_EDA_NEEDS_KICAD` makes them fail: a green result
@@ -122,6 +124,7 @@ def test_catalogue_agrees_with_kicad():
 def test_example_is_right_and_repeats(tmp_path):
     """KiCad finds no fault, the signals go where they must, and two builds give the same files."""
     texts = []
+    # Two folders with different names: a path that slips into a file would show here.
     for name in ("one", "two"):
         folder = tmp_path / name
         folder.mkdir()
@@ -138,10 +141,12 @@ def test_wrong_footprint_and_reference_used_twice(tmp_path):
     """Two mistakes that KiCad accepts without a word."""
     project = indicator.board(tmp_path)
 
+    # Two pins on three pads: KiCad leaves the third pad without net and says nothing.
     def parts():
         """The example, its resistor on a footprint with three pads."""
         return {**indicator.parts(), "R1": Part("R1", "R", "1k", "Package_TO_SOT_SMD:SOT-23")}
 
+    # The same sheet twice, so every reference is used twice.
     project.pages = [Page("light.kicad_sch", "Light", 2, parts, indicator.draw), Page("again.kicad_sch", "Again", 3, indicator.parts, indicator.draw)]
     assert "again.kicad_sch: J1 is already used in light.kicad_sch" in project.build()
     assert "R1: pins and pads differ: 3" in project.footprint_faults()
