@@ -9,4 +9,4 @@ For the board, with the Python of KiCad: `copper` draws tracks, vias and areas; 
 works between two runs of a router; `finish` cleans the result; `silkscreen` and `logo` place the white texts.  `export` makes the files of
 a release and `packages` simple 3D models, both without that Python.
 """
-__version__ = "0.2.0"
+__version__ = "0.3.0"
