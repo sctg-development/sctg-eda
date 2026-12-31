@@ -1,3 +1,5 @@
+# Copyright (c) 2026 SCTG Development - Ronan Le Meillat
+# SPDX-License-Identifier: MIT
 """Where KiCad is on this computer: its program, its symbols and its footprints.
 
 Three environment variables have the last word.  `KICAD10_SYMBOL_DIR` and `KICAD10_FOOTPRINT_DIR` are the names that KiCad itself

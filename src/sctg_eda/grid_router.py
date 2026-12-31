@@ -1,3 +1,5 @@
+# Copyright (c) 2026 SCTG Development - Ronan Le Meillat
+# SPDX-License-Identifier: MIT
 """Orthogonal wire router for schematic generation (grid A*, several nets, no shorts).
 
 Why this module exists

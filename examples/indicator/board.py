@@ -1,3 +1,5 @@
+# Copyright (c) 2026 SCTG Development - Ronan Le Meillat
+# SPDX-License-Identifier: MIT
 """Smallest complete board: a connector, a resistor and a light.  Read it first, then copy it.
 
     python3 examples/indicator/board.py [folder]

@@ -1,3 +1,5 @@
+# Copyright (c) 2026 SCTG Development - Ronan Le Meillat
+# SPDX-License-Identifier: MIT
 """Minimal S-expression reader/writer for KiCad files (.kicad_sym, .kicad_sch, .kicad_mod).
 
 Why a home-made parser: the project must rebuild on any machine with Python and numpy only, and

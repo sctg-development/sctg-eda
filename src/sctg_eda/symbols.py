@@ -1,3 +1,5 @@
+# Copyright (c) 2026 SCTG Development - Ronan Le Meillat
+# SPDX-License-Identifier: MIT
 """Symbols: copies of the ones of KiCad, symbols drawn by a script, and the library of a project that holds both.
 
 Every symbol lives in the library of the project, stock ones included: the schematic embeds a copy of each symbol, and the

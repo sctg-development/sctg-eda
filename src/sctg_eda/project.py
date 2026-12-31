@@ -1,3 +1,5 @@
+# Copyright (c) 2026 SCTG Development - Ronan Le Meillat
+# SPDX-License-Identifier: MIT
 """Writes a whole KiCad 10 project from its sheets, has KiCad read it again, and returns every fault found.
 
 A board describes itself once, in a `Project`, then calls `make`.  The files are generated: the scripts of the board are the
