@@ -38,6 +38,8 @@ When a wire finds no way, the build says which net. Move the parts apart: this i
 `Project(library, pages, title, folder)`, with one `Page(file, name, page, parts, draw)` for each sheet. Page 1 is the index, made by the library.
 `make()` builds, exports and returns the faults; `main()` does the same for a command line.
 
+`in_bom=False` keeps a screw hole or a logo out of the parts list: it has a place on the board and nothing to buy.
+
 `accessories` lists what is bought with the board and not drawn, such as the fuse of a holder: these lines end the parts list.
 
 A drawing frame is used when the folder has a file `<name>.kicad_wks`. The rules of the board, in the `.kicad_pro` file, are kept.

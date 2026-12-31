@@ -159,6 +159,9 @@ class Project:
         lines = {}
         for page in self.pages:
             for ref, part in page.parts().items():
+                # A screw hole or a printed logo has a place on the board and nothing to buy: the assembler would look for it.
+                if not part.in_bom:
+                    continue
                 key = (part.value, part.footprint.split(":")[-1], part.fields.get("LCSC", ""), part.fields.get("MPN", ""), part.dnp)
                 lines.setdefault(key, []).append(ref)
         with open(self.path(f"{self.name}-bom.csv"), "w", encoding="utf-8", newline="") as file:
