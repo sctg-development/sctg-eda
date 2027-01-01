@@ -59,14 +59,18 @@ The placement stays yours. Around it, the library does what a router cannot judg
 | Loose ends, useless vias, slits, ground vias | `finish` |
 | References, warnings and logo in white, none on a pad, each one near its own part | `silkscreen`, `logo` |
 | Legs of the ordered parts against the pads, by position: a net list test does not see two legs exchanged | `pinouts` |
+| Voltage drop of a path and temperature of the parts, from the real copper of the file | `copper_map`, `conduction` |
 | Gerber, drill, placement, parts list and PDF, refused when a check fails | `export` |
+
+The circuit itself can be simulated before: `spice` runs the ngspice that comes with KiCad, with the values of the schematic. Read
+[Calculate a board](docs/calculate-a-board.md).
 
 There is no router inside. We use [KiCadRoutingTools](https://github.com/drandyhaas/KiCadRoutingTools); any other one that keeps locked tracks will do.
 Read [Prepare and finish a board](docs/prepare-a-board.md).
 
 ## State
 
-Version 0.4: the schematic, then the copper around the routing, the silkscreen and the files of a release.
+Version 0.5: the schematic and its simulation, then the copper around the routing, its calculations, the silkscreen and the files of a release.
 We make this for our own boards and share it as it is. Questions and corrections are welcome, an answer may take time.
 
 [MIT licence](LICENSE).

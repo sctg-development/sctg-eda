@@ -4,6 +4,7 @@
 |---|---|
 | [Describe a board](describe-a-board.md) | Sheets, wires, supplies, symbols, and the check of the signals |
 | [Prepare and finish a board](prepare-a-board.md) | Copper by rule, router, finish, white texts, files of a release |
+| [Calculate a board](calculate-a-board.md) | Simulation of the circuit, voltage drops, temperatures, and what they do not prove |
 | [Use it in a project](use-in-a-project.md) | One exact version, the Python of KiCad, a build that repeats in ten years |
 
 ## Modules
@@ -24,6 +25,9 @@
 | `finish` * | Loose ends, useless vias, slits, ground vias |
 | `silkscreen` *, `logo` * | White texts and signature |
 | `pinouts` *, `lands` | Legs of the ordered parts against the pads, by position: sees two legs exchanged |
+| `spice` | Runs ngspice circuits with the values of the schematic |
+| `conduction` | Current and heat in the copper: one calculation for both, without KiCad |
+| `copper_map` * | Reads the copper of a board for `conduction`: voltage drop of a path, temperature of the parts |
 | `export` | Files of a release, refused when a check fails |
 | `packages` | Simple 3D models for the pictures |
 

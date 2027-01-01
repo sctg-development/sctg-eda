@@ -15,7 +15,7 @@ if "SCTG_EDA_NEEDS_KICAD" not in os.environ:
     pytest.importorskip("pcbnew")
 import pcbnew
 
-from sctg_eda import copper, finish, lands, logo, pinouts, repair, rp2350b, silkscreen
+from sctg_eda import conduction, copper, copper_map, finish, lands, logo, pinouts, repair, rp2350b, silkscreen
 from sctg_eda.copper import FRONT, REAR, Copper, area, box, net, pad, point
 
 
@@ -391,3 +391,45 @@ def test_arms_of_a_pad():
     wide = area(one, net(one, "GND"), box(6, 1, 9, 5), FRONT, 0, "WIDE", relief=(0.25, 0.4))
     sizes = [(pcbnew.ToMM(z.GetThermalReliefGap()), pcbnew.ToMM(z.GetThermalReliefSpokeWidth())) for z in (usual, wide)]
     assert sizes == [(0.2, 0.3), (0.25, 0.4)]
+
+
+def test_resistance_read_on_a_board():
+    """A track of 20 mm x 1 mm is 20 squares of 0.49 milliohm; twice this by the rear, plus two vias; infinite once it is cut."""
+    one, stack = board(("R1", 9, 10, "B", "A"), ("R2", 31, 10, "A", "B")), conduction.Stack((35e-6, 35e-6), (1.53e-3,))
+    square = conduction.COLD / 35e-6
+    # From the edge of a pad to the edge of the other one: the copper under the pads has one voltage.
+    loose_track(one, "A", [(10.5, 10), (29.5, 10)], width=1.0)
+    assert math.isclose(copper_map.resistance(one, "A", "R1.2", "R2.1", stack), 19 * square, rel_tol=0.03)
+    # Pad 1 of R1 goes to pad 2 of R2 by the rear.
+    for x in (8, 32):
+        loose_via(one, "B", x, 15)
+        loose_track(one, "B", [(x, 10), (x, 15)], width=1.0)
+    loose_track(one, "B", [(8, 15), (32, 15)], width=1.0, layer=REAR)
+    found = copper_map.resistance(one, "B", "R1.1", "R2.2", stack)
+    barrel = conduction.COLD * 1.53e-3 / (math.pi * 0.3e-3 * conduction.PLATING)
+    # 4 mm on each side and 24 mm on the rear, and the walls of two holes.  The corners and the needles of the vias add a little.
+    assert 30 * square + 2 * barrel < found < 36 * square + 2 * barrel
+    for track in [t for t in one.GetTracks() if t.IsOnLayer(REAR) and t.GetClass() == "PCB_TRACK"]:
+        one.Delete(track)
+    assert copper_map.resistance(one, "B", "R1.1", "R2.2", stack) == math.inf
+
+
+def test_temperature_read_on_a_board():
+    """All the heat leaves by the two faces, the hot part is the hottest, and a part on the rear warms the rear."""
+    one, stack = board(("R1", 10, 10, "A", "GND"), ("R2", 30, 20, "B", "GND")), conduction.Stack((35e-6, 35e-6), (1.53e-3,))
+    at, level, warm = copper_map.temperatures(one, {"R1": 0.5, "R2": 0.0}, stack, 10.0)
+    # Exchange, surface of a cell, both faces: what enters must leave.
+    assert math.isclose(level.sum() * 10.0 * 0.5e-3 ** 2, 0.5, rel_tol=1e-3) and warm == 0
+    assert at["R1"] > 5 * at["R2"] > 0 and math.isclose(level.max(), at["R1"], rel_tol=0.2)
+    part = one.FindFootprintByReference("R1")
+    part.Flip(part.GetPosition(), pcbnew.FLIP_DIRECTION_LEFT_RIGHT)
+    level = copper_map.temperatures(one, {"R1": 0.5}, stack, 10.0)[1]
+    assert level[1].max() > level[0].max()
+
+
+def test_area_without_copper_is_refused():
+    """An area that nobody filled would be read as no copper at all: too hot, too much voltage lost, and no message."""
+    one = board(("R1", 10, 10, "A", "GND"))
+    area(one, net(one, "GND"), box(1, 1, 39, 29), REAR, 0, "ground")
+    with pytest.raises(RuntimeError, match="not filled"):
+        copper_map.CopperMap(one, 0.5)
