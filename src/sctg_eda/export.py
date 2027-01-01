@@ -54,8 +54,11 @@ def copied(source, folder):
     return copy / source.name
 
 
-def electrical_errors(board, folder):
-    """Errors of the two checks of KiCad, as texts. Warnings are left out: the scripts of the board already look at them one by one."""
+def electrical_errors(board, folder, accepted=frozenset(ACCEPTED)):
+    """Errors of the two checks of KiCad, as texts. Warnings are left out: the scripts of the board already look at them one by one.
+
+    accepted: types of fault of the schematic left out. Give an empty set for a board whose drawing has none.
+    """
     rules, circuit = Path(folder) / "drc.json", Path(folder) / "erc.json"
     # The parity compares the board with its schematic: without it, a board that was not updated would pass.
     kicad("pcb", "drc", "--schematic-parity", "--severity-error", "--format", "json", "-o", rules, f"{board}.kicad_pcb")
@@ -63,7 +66,7 @@ def electrical_errors(board, folder):
     found = json.loads(rules.read_text(encoding="utf-8"))
     faults = found["violations"] + found["unconnected_items"] + found["schematic_parity"]
     for sheet in json.loads(circuit.read_text(encoding="utf-8"))["sheets"]:
-        faults += [fault for fault in sheet["violations"] if fault["type"] not in ACCEPTED]
+        faults += [fault for fault in sheet["violations"] if fault["type"] not in accepted]
     return [f"{fault['type']}: {fault['description']}" for fault in faults]
 
 
@@ -139,6 +142,25 @@ def plot(board, folder, archive):
     pack(archive, plots.iterdir())
 
 
+def placement(rows, fitted, file):
+    """Writes the placement of the references of `fitted`, for the assembler, from the rows of `positions`."""
+    with open(file, "w", encoding="utf-8", newline="") as target:
+        writer = csv.writer(target, lineterminator="\n")
+        # Column names of JLCPCB. The angles are those of KiCad: some packages are turned in its preview, to be corrected there.
+        writer.writerow(["Designator", "Mid X", "Mid Y", "Layer", "Rotation"])
+        for row in sorted(rows, key=lambda r: r["Ref"]):
+            if row["Ref"] in fitted:
+                writer.writerow([row["Ref"], f"{float(row['PosX']):.4f}mm", f"{float(row['PosY']):.4f}mm", row["Side"].capitalize(), row["Rot"]])
+
+
+def prints(board, out, name):
+    """Writes the two PDF for a person: the schematic, and the places of the parts."""
+    kicad("sch", "export", "pdf", "-o", out / f"{name}-schematic.pdf", f"{board}.kicad_sch")
+    # One page for each side: outlines and references of the parts, on the edge of the board.
+    kicad("pcb", "export", "pdf", "--mode-multipage", "--layers", "F.Fab,B.Fab", "--common-layers", "Edge.Cuts", "--include-border-title",
+          "-o", out / f"{name}-layout.pdf", f"{board}.kicad_pcb")
+
+
 def export(source, out, name, table=None):
     """Checks the board, then writes its four files in `out`. Returns the list of the faults; nothing is written when there is one."""
     with tempfile.TemporaryDirectory() as folder:
@@ -159,18 +181,9 @@ def export(source, out, name, table=None):
         out.mkdir(parents=True, exist_ok=True)
         plot(board, folder, out / f"{name}-gerbers.zip")
         place = Path(folder) / "placement.csv"
-        with open(place, "w", encoding="utf-8", newline="") as file:
-            writer = csv.writer(file, lineterminator="\n")
-            # Column names of JLCPCB. The angles are those of KiCad: some packages are turned in its preview, to be corrected there.
-            writer.writerow(["Designator", "Mid X", "Mid Y", "Layer", "Rotation"])
-            for row in sorted(rows, key=lambda r: r["Ref"]):
-                if row["Ref"] in listed:
-                    writer.writerow([row["Ref"], f"{float(row['PosX']):.4f}mm", f"{float(row['PosY']):.4f}mm", row["Side"].capitalize(), row["Rot"]])
+        placement(rows, listed, place)
         pack(out / f"{name}-assembly.zip", [place, bom])
-        kicad("sch", "export", "pdf", "-o", out / f"{name}-schematic.pdf", f"{board}.kicad_sch")
-        # One page for each side: outlines and references of the parts, on the edge of the board.
-        kicad("pcb", "export", "pdf", "--mode-multipage", "--layers", "F.Fab,B.Fab", "--common-layers", "Edge.Cuts", "--include-border-title",
-              "-o", out / f"{name}-layout.pdf", f"{board}.kicad_pcb")
+        prints(board, out, name)
     return []
 
 

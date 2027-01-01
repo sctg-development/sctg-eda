@@ -72,6 +72,25 @@ lost = silkscreen.references(board, front, rear, first=("C3", "L1"))
 The first texts take the best places. A reference without place near its part gets a thin line. One that still has none is in `lost`: move
 a part, do not hide the text.
 
+## Legs of the ordered parts
+
+A net list test compares pin numbers. Two makers may number the same package in opposite directions: the test stays green and the transistor
+is soldered with two legs exchanged. `pinouts` compares places instead. Write one table for your board, from the drawing of each part that you order:
+
+```python
+from sctg_eda.lands import SMA, SOT23
+
+PINOUTS = {"D1": ("C2758496", SMA, ["+12V", "GND"]),                       # the band first
+           "Q1": ("C20917", SOT23, ["LAMP_GATE", "GND", "LAMP"])}           # legs down: left, right, then the single one
+EXEMPT = {"JP1": "copper bridge, no part"}
+```
+
+```sh
+python3 -m sctg_eda.pinouts routed.kicad_pcb my_table.py                   # with the Python of KiCad
+```
+
+Read the drawing seen from above. The person who writes the table should not be the one who chose the footprint.
+
 ## Files of a release
 
 ```sh
