@@ -15,7 +15,7 @@ if "SCTG_EDA_NEEDS_KICAD" not in os.environ:
     pytest.importorskip("pcbnew")
 import pcbnew
 
-from sctg_eda import copper, finish, logo, repair, rp2350b, silkscreen
+from sctg_eda import copper, finish, lands, logo, pinouts, repair, rp2350b, silkscreen
 from sctg_eda.copper import FRONT, REAR, Copper, area, box, net, pad, point
 
 
@@ -354,3 +354,40 @@ def test_two_ways_too_near():
     ways = [[(x, 0), (x, 2)] for x in (0, 0.7, 0.8)]
     assert not rp2350b.apart(ways[0], ways[1]) and rp2350b.apart(ways[0], ways[2])
     assert math.isclose(rp2350b.gap((0, 1), (1, 0), (1, 2)), 1.0)
+
+
+def saved(one, folder):
+    """Path of the board written in a file: `pinouts` reads files, as a person does before an order."""
+    path = str(folder / "one.kicad_pcb")
+    pcbnew.SaveBoard(path, one)
+    return path
+
+
+def test_legs_by_position(tmp_path):
+    """A diode the right way round passes; the same one turned, numbered the other way, moved or forgotten does not."""
+    good = saved(board(("D1", 10, 10, "A", "GND")), tmp_path)
+    legs = lands.two(1.0)
+    assert pinouts.check(good, {"D1": ("C1", legs, ["A", "GND"])}, {}) == ([], 1)
+    # A partner pad stands for a net that KiCad named itself.
+    assert pinouts.check(good, {"D1": ("C1", legs, ["D1.1", "GND"])}, {})[0] == []
+    # Another maker draws the band on the other end: the numbers are the same, the places are not.
+    wrong = pinouts.check(good, {"D1": ("C1", legs[::-1], ["A", "GND"])}, {})[0]
+    assert len(wrong) == 2 and all("must be on" in fault for fault in wrong)
+    assert "found no pad" in pinouts.check(good, {"D1": ("C1", lands.two(3.0), ["A", "GND"])}, {})[0][0]
+    assert pinouts.check(good, {}, {})[0] == ["D1: in neither PINOUTS nor EXEMPT"]
+    assert pinouts.check(good, {}, {"D1": "no orientation"}) == ([], 0)
+
+
+def test_legs_that_prove_nothing(tmp_path):
+    """A part with the same net on both legs passes in both directions: the check says that it is blind there."""
+    same = saved(board(("D1", 10, 10, "A", "A")), tmp_path)
+    assert pinouts.check(same, {"D1": ("C1", lands.two(1.0), ["A", "A"])}, {})[0] == ["D1: the reversed part is not detected"]
+
+
+def test_arms_of_a_pad():
+    """The gap and the arms of an area follow `relief`, and keep their usual sizes without it."""
+    one = board()
+    usual = area(one, net(one, "GND"), box(1, 1, 5, 5), FRONT, 0, "USUAL")
+    wide = area(one, net(one, "GND"), box(6, 1, 9, 5), FRONT, 0, "WIDE", relief=(0.25, 0.4))
+    sizes = [(pcbnew.ToMM(z.GetThermalReliefGap()), pcbnew.ToMM(z.GetThermalReliefSpokeWidth())) for z in (usual, wide)]
+    assert sizes == [(0.2, 0.3), (0.25, 0.4)]

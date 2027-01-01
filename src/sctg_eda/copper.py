@@ -51,11 +51,12 @@ def net(board, name):
     return found
 
 
-def area(board, owner, corners, layer, priority, name, solid=False, room=0.2):
+def area(board, owner, corners, layer, priority, name, solid=False, room=0.2, relief=(0.2, 0.3)):
     """Adds an area of copper, empty until it is filled.
 
     `solid` joins the pads by their whole edge, for a strong current.  Otherwise four thin arms let the pad be soldered by hand.
     Where two areas overlap, the higher `priority` takes the place.  `room` is the distance kept from the other nets, in millimetres.
+    `relief` gives the gap around such a pad and the width of its arms: wider arms carry more current and are harder to solder.
     """
     zone = pcbnew.ZONE(board)
     zone.SetLayer(layer)
@@ -66,8 +67,8 @@ def area(board, owner, corners, layer, priority, name, solid=False, room=0.2):
     # Thinner pieces of copper could come off during the manufacture.
     zone.SetMinThickness(pcbnew.FromMM(0.2))
     zone.SetPadConnection(pcbnew.ZONE_CONNECTION_FULL if solid else pcbnew.ZONE_CONNECTION_THERMAL)
-    zone.SetThermalReliefGap(pcbnew.FromMM(0.2))
-    zone.SetThermalReliefSpokeWidth(pcbnew.FromMM(0.3))
+    zone.SetThermalReliefGap(pcbnew.FromMM(relief[0]))
+    zone.SetThermalReliefSpokeWidth(pcbnew.FromMM(relief[1]))
     # A piece of copper joined to nothing is an antenna.
     zone.SetIslandRemovalMode(pcbnew.ISLAND_REMOVAL_MODE_ALWAYS)
     _outline(zone, corners)

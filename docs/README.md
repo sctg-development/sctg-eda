@@ -23,6 +23,7 @@
 | `repair` * | Between two runs of a router: counts what is open, removes what closes the way |
 | `finish` * | Loose ends, useless vias, slits, ground vias |
 | `silkscreen` *, `logo` * | White texts and signature |
+| `pinouts` *, `lands` | Legs of the ordered parts against the pads, by position: sees two legs exchanged |
 | `export` | Files of a release, refused when a check fails |
 | `packages` | Simple 3D models for the pictures |
 

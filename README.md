@@ -58,6 +58,7 @@ The placement stays yours. Around it, the library does what a router cannot judg
 | Between two runs of a router: what is open, and what to remove before the next trial | `repair` |
 | Loose ends, useless vias, slits, ground vias | `finish` |
 | References, warnings and logo in white, none on a pad, each one near its own part | `silkscreen`, `logo` |
+| Legs of the ordered parts against the pads, by position: a net list test does not see two legs exchanged | `pinouts` |
 | Gerber, drill, placement, parts list and PDF, refused when a check fails | `export` |
 
 There is no router inside. We use [KiCadRoutingTools](https://github.com/drandyhaas/KiCadRoutingTools); any other one that keeps locked tracks will do.
@@ -65,7 +66,7 @@ Read [Prepare and finish a board](docs/prepare-a-board.md).
 
 ## State
 
-Version 0.2: the schematic, then the copper around the routing, the silkscreen and the files of a release.
+Version 0.4: the schematic, then the copper around the routing, the silkscreen and the files of a release.
 We make this for our own boards and share it as it is. Questions and corrections are welcome, an answer may take time.
 
 [MIT licence](LICENSE).
