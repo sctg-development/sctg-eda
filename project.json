@@ -1,0 +1,12 @@
+{
+  "about": "What this project is for, shown on the map of the projects. Change it here when the project changes. role: 44 characters at most.",
+  "group": "base",
+  "fr": {
+    "role": "Cartes électroniques par programme",
+    "text": "L’outil qui dessine et vérifie les cartes électroniques : il écrit le schéma KiCad à partir d’un programme Python, termine le routage, et calcule les chutes de tension, l’échauffement et les circuits. La même règle s’applique ainsi à toutes les cartes."
+  },
+  "en": {
+    "role": "Electronic boards made by program",
+    "text": "The tool that draws and checks the electronic boards: it writes the KiCad schematic from a Python program, finishes the routing, and calculates the voltage drops, the heat and the circuits. The same rule then applies to all the boards."
+  }
+}
