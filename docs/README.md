@@ -21,7 +21,9 @@
 | `kicad` | Finds the program and its libraries |
 | `copper` * | Tracks, vias and areas in millimetres, each one checked against what surrounds it |
 | `rp2350b` * | First copper around this processor and around a USB-C plug |
-| `repair` * | Between two runs of a router: counts what is open, removes what closes the way |
+| `route` | Routes in stages with KiCadRoutingTools, judges, repairs, and keeps a journal |
+| `last_wires` * | Draws the last open wires and moves only what stands in their way; its search is in Rust |
+| `repair` * | Small tools for `route`: counts what is open, removes what closes the way |
 | `finish` * | Loose ends, useless vias, slits, ground vias |
 | `silkscreen` *, `logo` * | White texts and signature |
 | `pinouts` *, `lands` | Legs of the ordered parts against the pads, by position: sees two legs exchanged |

@@ -24,8 +24,9 @@ jobs:
       options: --user root
     steps:
       - uses: actions/checkout@v7
-      - name: Install numpy and pytest
-        run: apt-get update && apt-get install -y --no-install-recommends python3-numpy python3-pytest
+      # rustc compiles the search of the last wires; ngspice runs the simulations.
+      - name: Install what the tests need
+        run: apt-get update && apt-get install -y --no-install-recommends python3-numpy python3-pytest rustc gcc libc6-dev libngspice0
       # KiCad writes this table at its first start with a window. Without it, no stock footprint is known, and each part is a fault.
       - name: Give KiCad its table of footprints
         run: |

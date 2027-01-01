@@ -55,7 +55,8 @@ The placement stays yours. Around it, the library does what a router cannot judg
 |---|---|
 | Tracks, vias and areas that must follow a rule, each one checked against everything around | `copper` |
 | A way out for each pin of an RP2350B, with its regulator and its USB plug as the data sheets ask | `rp2350b` |
-| Between two runs of a router: what is open, and what to remove before the next trial | `repair` |
+| The router in stages, each one judged by KiCad, with a journal of what was tried | `route` |
+| The last open wires: finds the few tracks that are in the way, and moves only these | `last_wires` |
 | Loose ends, useless vias, slits, ground vias | `finish` |
 | References, warnings and logo in white, none on a pad, each one near its own part | `silkscreen`, `logo` |
 | Legs of the ordered parts against the pads, by position: a net list test does not see two legs exchanged | `pinouts` |
@@ -65,12 +66,12 @@ The placement stays yours. Around it, the library does what a router cannot judg
 The circuit itself can be simulated before: `spice` runs the ngspice that comes with KiCad, with the values of the schematic. Read
 [Calculate a board](docs/calculate-a-board.md).
 
-There is no router inside. We use [KiCadRoutingTools](https://github.com/drandyhaas/KiCadRoutingTools); any other one that keeps locked tracks will do.
+There is no router inside. `route` starts [KiCadRoutingTools](https://github.com/drandyhaas/KiCadRoutingTools), which you install apart; the other modules accept any router that keeps locked tracks.
 Read [Prepare and finish a board](docs/prepare-a-board.md).
 
 ## State
 
-Version 0.5: the schematic and its simulation, then the copper around the routing, its calculations, the silkscreen and the files of a release.
+Version 0.6: the schematic and its simulation, then the routing in stages, the calculations of its copper, the silkscreen and the files of a release.
 We make this for our own boards and share it as it is. Questions and corrections are welcome, an answer may take time.
 
 [MIT licence](LICENSE).
