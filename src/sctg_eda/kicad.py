@@ -2,12 +2,13 @@
 # SPDX-License-Identifier: MIT
 """Where KiCad is on this computer: its program, its symbols and its footprints.
 
-Three environment variables have the last word.  `KICAD10_SYMBOL_DIR` and `KICAD10_FOOTPRINT_DIR` are the names that KiCad itself
-uses; `KICAD_CLI` is ours.  Without them, the usual places of macOS and Linux are tried.  They are read at each call and not when
+Four environment variables have the last word.  `KICAD10_SYMBOL_DIR` and `KICAD10_FOOTPRINT_DIR` are the names that KiCad itself
+uses; `KICAD_CLI` and `KICAD_PYTHON` are ours.  Without them, the usual places of macOS and Linux are tried.  They are read at each call and not when
 the module is loaded, so that a program or a test can set them.
 """
 import os
 import shutil
+import sys
 
 _MAC = "/Applications/KiCad/KiCad.app/Contents"
 _LINUX = "/usr/share/kicad"
@@ -39,3 +40,9 @@ def command():
     if not os.path.exists(path):
         raise FileNotFoundError("kicad-cli not found: set KICAD_CLI")
     return path
+
+
+def python():
+    """Path of the Python that knows `pcbnew`: the one inside the application on macOS, the present one elsewhere."""
+    path = os.environ.get("KICAD_PYTHON") or f"{_MAC}/Frameworks/Python.framework/Versions/Current/bin/python3"
+    return path if os.path.exists(path) else sys.executable

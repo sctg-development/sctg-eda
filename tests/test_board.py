@@ -15,7 +15,7 @@ if "SCTG_EDA_NEEDS_KICAD" not in os.environ:
     pytest.importorskip("pcbnew")
 import pcbnew
 
-from sctg_eda import copper, finish, lands, logo, pinouts, repair, rp2350b, silkscreen
+from sctg_eda import conduction, copper, copper_map, finish, lands, last_wires, logo, pinouts, repair, rp2350b, silkscreen
 from sctg_eda.copper import FRONT, REAR, Copper, area, box, net, pad, point
 
 
@@ -391,3 +391,144 @@ def test_arms_of_a_pad():
     wide = area(one, net(one, "GND"), box(6, 1, 9, 5), FRONT, 0, "WIDE", relief=(0.25, 0.4))
     sizes = [(pcbnew.ToMM(z.GetThermalReliefGap()), pcbnew.ToMM(z.GetThermalReliefSpokeWidth())) for z in (usual, wide)]
     assert sizes == [(0.2, 0.3), (0.25, 0.4)]
+
+
+def test_resistance_read_on_a_board():
+    """A track of 20 mm x 1 mm is 20 squares of 0.49 milliohm; twice this by the rear, plus two vias; infinite once it is cut."""
+    one, stack = board(("R1", 9, 10, "B", "A"), ("R2", 31, 10, "A", "B")), conduction.Stack((35e-6, 35e-6), (1.53e-3,))
+    square = conduction.COLD / 35e-6
+    # From the edge of a pad to the edge of the other one: the copper under the pads has one voltage.
+    loose_track(one, "A", [(10.5, 10), (29.5, 10)], width=1.0)
+    assert math.isclose(copper_map.resistance(one, "A", "R1.2", "R2.1", stack), 19 * square, rel_tol=0.03)
+    # Pad 1 of R1 goes to pad 2 of R2 by the rear.
+    for x in (8, 32):
+        loose_via(one, "B", x, 15)
+        loose_track(one, "B", [(x, 10), (x, 15)], width=1.0)
+    loose_track(one, "B", [(8, 15), (32, 15)], width=1.0, layer=REAR)
+    found = copper_map.resistance(one, "B", "R1.1", "R2.2", stack)
+    barrel = conduction.COLD * 1.53e-3 / (math.pi * 0.3e-3 * conduction.PLATING)
+    # 4 mm on each side and 24 mm on the rear, and the walls of two holes.  The corners and the needles of the vias add a little.
+    assert 30 * square + 2 * barrel < found < 36 * square + 2 * barrel
+    for track in [t for t in one.GetTracks() if t.IsOnLayer(REAR) and t.GetClass() == "PCB_TRACK"]:
+        one.Delete(track)
+    assert copper_map.resistance(one, "B", "R1.1", "R2.2", stack) == math.inf
+
+
+def test_temperature_read_on_a_board():
+    """All the heat leaves by the two faces, the hot part is the hottest, and a part on the rear warms the rear."""
+    one, stack = board(("R1", 10, 10, "A", "GND"), ("R2", 30, 20, "B", "GND")), conduction.Stack((35e-6, 35e-6), (1.53e-3,))
+    at, level, warm = copper_map.temperatures(one, {"R1": 0.5, "R2": 0.0}, stack, 10.0)
+    # Exchange, surface of a cell, both faces: what enters must leave.
+    assert math.isclose(level.sum() * 10.0 * 0.5e-3 ** 2, 0.5, rel_tol=1e-3) and warm == 0
+    assert at["R1"] > 5 * at["R2"] > 0 and math.isclose(level.max(), at["R1"], rel_tol=0.2)
+    # The same part under the board: its heat must enter by the rear.
+    part = one.FindFootprintByReference("R1")
+    part.Flip(part.GetPosition(), pcbnew.FLIP_DIRECTION_LEFT_RIGHT)
+    level = copper_map.temperatures(one, {"R1": 0.5}, stack, 10.0)[1]
+    assert level[1].max() > level[0].max()
+
+
+def test_area_without_copper_is_refused():
+    """An area that nobody filled would be read as no copper at all: too hot, too much voltage lost, and no message."""
+    one = board(("R1", 10, 10, "A", "GND"))
+    area(one, net(one, "GND"), box(1, 1, 39, 29), REAR, 0, "ground")
+    with pytest.raises(RuntimeError, match="not filled"):
+        copper_map.CopperMap(one, 0.5)
+
+
+@pytest.mark.skipif(not last_wires.available() and "SCTG_EDA_NEEDS_KICAD" not in os.environ, reason="rustc is not installed")
+def test_last_wires_move_only_what_is_in_the_way(tmp_path):
+    """A track of B cuts the board between the two pads of A, and could go round.  C, far from there, must not move."""
+    one = board(("R1", 10, 15, "GND", "A"), ("R2", 30, 15, "A", "GND"), ("R3", 20, 4, "B", "GND"), ("R4", 20, 26, "B", "GND"),
+                ("R5", 4, 4, "C", "GND"), ("R6", 4, 26, "C", "GND"), nets=("GND", "A", "B", "C"))
+    # The pads of the ground stay open: the areas would join them, and this must not count.
+    # The rear is closed: without this, a via would be the easy answer and nobody would have to move.
+    copper.forbid(one, box(1, 1, 39, 29), [REAR], "no rear", tracks=True, vias=True)
+    # The straight way of B crosses the straight way of A.
+    loose_track(one, "B", [(19, 4), (19, 26)])
+    # C stands between the left edge and everything else, where nobody has a reason to go.
+    far = loose_track(one, "C", [(3, 4), (3, 26)])[0].m_Uuid.AsString()
+    check = tmp_path / "check.json"
+    item = lambda x: {"description": "pad [A]", "pos": {"x": x, "y": 15}}
+    check.write_text(json.dumps({"violations": [], "unconnected_items": [{"items": [item(11), item(29)]}]}), encoding="utf-8")
+    settings = last_wires.Settings(areas=("GND",), limit=60)
+    # One layer and two nets that would cross: one of them goes round the pads of the other, where the board is empty.
+    done, missing = last_wires.draw(one, settings, str(check))
+    assert sorted(done) == ["A", "B"] and not missing
+    assert far in {track.m_Uuid.AsString() for track in one.GetTracks()}
+    # Asked from KiCad and not from our own program, which could be wrong twice in the same way.
+    one.BuildConnectivity()
+    assert not repair.gaps(one, "A") and not repair.gaps(one, "B")
+    # What KiCad would say: no piece of a net nearer than the distance to another net, pads included.
+    pieces = [*one.GetTracks(), *(p for f in one.GetFootprints() for p in f.Pads())]
+    for track in one.GetTracks():
+        for other in pieces:
+            if other.GetNetname() != track.GetNetname() and other.IsOnLayer(FRONT):
+                assert not track.GetEffectiveShape(FRONT).Collide(other.GetEffectiveShape(FRONT), pcbnew.FromMM(0.15))
+
+
+@pytest.mark.skipif(not last_wires.available() and "SCTG_EDA_NEEDS_KICAD" not in os.environ, reason="rustc is not installed")
+def test_last_wires_say_what_is_impossible(tmp_path):
+    """A pad behind a locked wall from one edge to the other: the net is named, and nothing is drawn."""
+    one = board(("R1", 10, 15, "GND", "A"), ("R2", 30, 15, "A", "GND"))
+    wall = [*loose_track(one, "B", [(20, 0.3), (20, 29.7)]), *loose_track(one, "B", [(20, 0.3), (20, 29.7)], layer=REAR)]
+    # Both sides, or a via would pass under it.
+    for track in wall:
+        track.SetLocked(True)
+    check = tmp_path / "check.json"
+    items = [{"description": "pad [A]", "pos": {"x": x, "y": 15}} for x in (11, 29)]
+    check.write_text(json.dumps({"violations": [], "unconnected_items": [{"items": items}]}), encoding="utf-8")
+    assert last_wires.draw(one, last_wires.Settings(), str(check)) == ([], ["A"]) and len(one.GetTracks()) == 2
+
+
+@pytest.mark.skipif(not last_wires.available() and "SCTG_EDA_NEEDS_KICAD" not in os.environ, reason="rustc is not installed")
+def test_closed_way_names_its_wall(tmp_path):
+    """The same wall, asked before the router: the place and the net of the wall.  A loose track is no wall."""
+    one = board(("R1", 10, 15, "GND", "A"), ("R2", 30, 15, "A", "GND"))
+    wall = [*loose_track(one, "B", [(20, 0.3), (20, 29.7)]), *loose_track(one, "B", [(20, 0.3), (20, 29.7)], layer=REAR)]
+    check = tmp_path / "check.json"
+    items = [{"description": "pad [A]", "pos": {"x": x, "y": 15}} for x in (11, 29)]
+    check.write_text(json.dumps({"violations": [], "unconnected_items": [{"items": items}]}), encoding="utf-8")
+    # Not locked yet: it can be moved.
+    assert last_wires.explain(one, last_wires.Settings(), str(check)) == []
+    for track in wall:
+        track.SetLocked(True)
+    (name, x, y, side, blocker), = last_wires.explain(one, last_wires.Settings(), str(check))
+    # The straight way from pad to pad meets the wall at 20 mm, half a track and the distance before its middle.
+    assert name == "A" and abs(x - 20) < 0.5 and abs(y - 15) < 0.6 and side == "front" and blocker == "locked copper of B"
+
+
+@pytest.mark.skipif(not last_wires.available() and "SCTG_EDA_NEEDS_KICAD" not in os.environ, reason="rustc is not installed")
+def test_via_between_two_cells_is_an_end(tmp_path):
+    """A way out drawn by rule ends where its rule says, not on the grid of the search: here 0.05 mm beside it, on both axes."""
+    one = board(("R1", 10, 15, "GND", "A"), ("R2", 30, 15, "A", "GND"))
+    # The front is closed after the via, so the wire must leave it by the rear.  Seen on a real board: the net was called closed.
+    for track in loose_track(one, "A", [(11, 15), (12.45, 15.05)]):
+        track.SetLocked(True)
+    loose_via(one, "A", 12.45, 15.05).SetLocked(True)
+    for track in loose_track(one, "B", [(14, 0.3), (14, 29.7)]):
+        track.SetLocked(True)
+    check = tmp_path / "check.json"
+    items = [{"description": "pad [A]", "pos": {"x": x, "y": 15}} for x in (11, 29)]
+    check.write_text(json.dumps({"violations": [], "unconnected_items": [{"items": items}]}), encoding="utf-8")
+    assert last_wires.explain(one, last_wires.Settings(), str(check)) == []
+    assert last_wires.draw(one, last_wires.Settings(), str(check)) == (["A"], [])
+    one.BuildConnectivity()
+    assert not repair.gaps(one, "A")
+
+
+@pytest.mark.skipif(not last_wires.available() and "SCTG_EDA_NEEDS_KICAD" not in os.environ, reason="rustc is not installed")
+def test_thin_wires_of_a_strong_net_stay(tmp_path):
+    """A net with a wide track is only completed.  Seen on a real board: its thin wires were removed, and the net was said to be joined."""
+    one = board(("R1", 10, 15, "GND", "A"), ("R2", 30, 15, "A", "GND"), ("R3", 30, 25, "A", "GND"))
+    # Pads at 11 and 29 mm: the thin wire joins R2 to R3, the wide one leaves R1 and stops in the open.
+    thin, = loose_track(one, "A", [(29, 15), (29, 25)])
+    wide, = loose_track(one, "A", [(11, 15), (15, 15)])
+    wide.SetWidth(pcbnew.FromMM(1))
+    check = tmp_path / "check.json"
+    items = [{"description": "pad [A]", "pos": {"x": x, "y": 15}} for x in (11, 29)]
+    check.write_text(json.dumps({"violations": [], "unconnected_items": [{"items": items}]}), encoding="utf-8")
+    assert last_wires.draw(one, last_wires.Settings(), str(check)) == (["A"], [])
+    assert thin.m_Uuid.AsString() in {t.m_Uuid.AsString() for t in one.GetTracks()}
+    one.BuildConnectivity()
+    assert not repair.gaps(one, "A")

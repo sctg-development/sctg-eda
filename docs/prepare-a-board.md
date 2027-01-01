@@ -5,8 +5,8 @@ The placement is a script of your project: a person decides where the parts stan
 ## Order of the work
 
 1. **Copper by rule.** Your script draws what needs a judgement: regulator, strong currents, supplies. All of it is locked.
-2. **Router.** Any router that keeps locked tracks.
-3. **Repair**, while a connection is open.
+2. **Router, in stages**, and **repair** while a connection is open: `route` does both.
+3. **Journal**: read what was tried before you change an option.
 4. **Finish**: areas, cleaning, white texts, ground vias.
 5. **Rule check** of KiCad, then your own checks of the board. The library does not replace them.
 
@@ -41,7 +41,50 @@ finished board** when it protects a person.
 the pins of one side together: one by one, the first ones close the way of the next. The processor must be on the rear, with its small parts placed
 as in the figures. The names of your parts and nets go in `Names` and `Plug`.
 
-## Between two runs of the router
+## Route in stages
+
+```python
+from sctg_eda.route import Routing
+
+job = Routing("build/route", "build/prepared.kicad_pcb", areas=["GND", "+3V3"])
+job.stage("short", ["Net-(U1-X*", "USB_D?"], lock=True)
+job.stage("supplies", ["+5V", "+12V"], widths={"+5V": 0.5, "+12V": 0.6}, lock=True)
+job.stage("signals")
+if not job.repair():
+    raise SystemExit(f"{job.open} connections are open, see build/route/journal.json")
+```
+
+Your script says what belongs to the board. The library calls [KiCadRoutingTools](https://github.com/drandyhaas/KiCadRoutingTools), gives fixed
+identifiers to its tracks, puts the real rules beside each copy and asks KiCad for its judgement. `KRT` is the folder of the router, and
+`KRT_PY` a Python with its dependencies.
+
+### Before the first stage
+
+```python
+for line in job.closed():
+    print(line)         # /KEY3: closed at 41.2, 18.6 (front) by C12.1 (GND)
+```
+
+It looks for a way for each open net, alone on the board with the parts and the locked copper. A line here is a fault of the placement or of the
+copper by rule, which no router can repair: move the part that is named. No line does not promise success, because the nets still have to pass together.
+
+### The stages
+
+- **One stage for each kind of net.** The router keeps the largest distance and the widest track of its nets for a whole run. A supply of
+  0.6 mm beside a fine processor closes all its pins.
+- **A stage without list takes every net that is still open.** The names come from the rule check, so nobody writes them twice.
+- `journal.json` holds the options, the duration and the result of each stage. Look there before you try another option.
+
+### The last wires
+
+`repair` first calls `last_wires`. Here a wire may pass over the others, at a price: the cheapest way then shows the few tracks that are really in
+the way. They are removed and drawn again by the same rule. Locked copper, areas and wide tracks do not move. It needs the Rust compiler, and gives
+the same board at each run.
+
+If a connection is still open, the router tries again with other neighbours, chosen by chance. When this turns many times, stop and look
+at the placement: no option of a router opens a way that does not exist.
+
+## The tools between two runs
 
 ```sh
 python3 -m sctg_eda.repair GND,+3V3 count routed.json          # "<open signals> <faults>"
